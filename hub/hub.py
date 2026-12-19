@@ -186,7 +186,24 @@ class Hub:
         self.b_filter = PoeButton(b, "Jetzt prüfen", self.filter_update, width=11)
         self.b_filter.pack(side="left")
 
-        self.s_vf, b = self._section(inner, "Wert-Filter (NeverSink + Items ab X Exalted hervorheben)")
+        self.s_vf, b = self._section(inner, "Wert-Filter (Basis-Filter + Items ab X Exalted hervorheben)")
+        import valuefilter
+        ns_label = "NeverSink (Hub)"
+        ns_name = os.path.basename(lootfilter.target_file(self.cfg))[:-7]
+
+        def base_values():
+            return [ns_label] + [n for n in valuefilter.base_choices(self.cfg) if n != ns_name]
+
+        vb = ttk.Combobox(b, values=base_values(), width=18, state="readonly",
+                          postcommand=lambda: vb.configure(values=base_values()))
+        vb.set(self.cfg.get("valuefilter_base") or ns_label)
+        vb.pack(side="left", padx=(0, 8))
+
+        def base_changed(_e=None):
+            self.cfg["valuefilter_base"] = "" if vb.get() == ns_label else vb.get()
+            settings.save(self.cfg)
+            self.valuefilter_update(refresh=False)
+        vb.bind("<<ComboboxSelected>>", base_changed)
         tk.Label(b, text="ab", bg=P_BG, fg=P_TEXT, font=(P_FONT, 10)).pack(side="left")
         self.vf_min = tk.StringVar(value=f"{float(self.cfg.get('valuefilter_min_ex', 3)):g}")
         tk.Entry(b, textvariable=self.vf_min, width=5, justify="right", bg=P_BG, fg=P_GOLD_HI,
@@ -420,7 +437,7 @@ class Hub:
                 if skipped:
                     log("[wertfilter] ausgelassen (kein bekannter Basistyp): "
                         + ", ".join(f"{b} ({v:.0f} ex)" for v, b in skipped))
-                self.set_status(self.s_vf, f"NeverSink + {count} Items ab {mn:g} ex aufgewertet · Stand {time.strftime('%H:%M')} · "
+                self.set_status(self.s_vf, f"{self.cfg.get('valuefilter_base') or 'NeverSink'} + {count} Items ab {mn:g} ex aufgewertet · Stand {time.strftime('%H:%M')} · "
                                            f"„{name}“" + (f" · {len(skipped)} ausgelassen (siehe Log)"
                                                          if skipped else "")
                                 + f"\nIm Spiel: Item-Filter „{name}“ wählen bzw. Reload-Knopf.", P_OK)

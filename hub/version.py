@@ -4,5 +4,5 @@ UPDATE_REPO: öffentliches GitHub-Repo "besitzer/name", aus dessen Releases sich
 aktualisiert. Leer = Update-Prüfung aus. Wird von tools/release.py gesetzt.
 """
 
-VERSION = "0.5.1"
+VERSION = "0.5.2"
 UPDATE_REPO = "xDynasto/Poe2Tools-Hub"

@@ -18,18 +18,24 @@ Grenzen eines Lootfilters:
 
 import os
 import re
+import shutil
 import time
 
 import lootfilter
 
 LEVEL_RE = re.compile(r"^(.*?)\s*\(Level (\d+)\)\s*$")
+SOUNDS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sounds")
+# Eigene Sounds je Basistyp (Datei aus hub/sounds, wird in den Filterordner kopiert).
+# In hub_settings.json über "valuefilter_sounds" erweiterbar/überschreibbar.
+CUSTOM_SOUNDS = {"Mirror of Kalandra": "Spiegel.mp3"}
+SOUND_VOLUME = 300
 
 # Stufen nach Wert in Exalted: (ab_ex, Name, Schrift, Text, Rahmen, Hintergrund, Sound, Effekt, Minimap)
 TIERS = [
     (None, "T1 · ab 1 Divine", 45, "255 0 0 255", "255 0 0 255", "255 255 255 255", "6 300", "Red", "0 Red Star"),
     (50, "T2 · ab 50 ex", 42, "255 255 255 255", "255 255 255 255", "180 40 40 255", "1 300", "Red", "0 Red Diamond"),
     (10, "T3 · ab 10 ex", 40, "0 0 0 255", "0 0 0 255", "240 200 90 255", "2 250", "Yellow", "1 Yellow Circle"),
-    (0, "T4 · ab Mindestwert", 36, "240 200 90 255", "240 200 90 255", "40 30 15 230", None, "Yellow Temp", "2 Yellow Triangle"),
+    (0, "T4 · ab Mindestwert", 36, "240 200 90 255", "240 200 90 255", "40 30 15 230", "2 200", "Yellow Temp", "2 Yellow Triangle"),
 ]
 
 
@@ -38,13 +44,57 @@ def target_file(cfg):
     return os.path.join(lootfilter.filter_dir(), f"{name}.filter")
 
 
-def read_base(cfg):
-    """Text des installierten NeverSink-Filters oder None."""
+def base_choices(cfg):
+    """Filterdateien im PoE-Ordner, die als Basis taugen (ohne den Wert-Filter selbst)."""
+    own = os.path.basename(target_file(cfg)).lower()
     try:
-        with open(lootfilter.target_file(cfg), encoding="utf-8-sig", errors="replace") as f:
+        names = [f[:-7] for f in os.listdir(lootfilter.filter_dir())
+                 if f.lower().endswith(".filter") and f.lower() != own]
+    except OSError:
+        names = []
+    return sorted(names, key=str.lower)
+
+
+def base_file(cfg):
+    """Gewählte Basis (valuefilter_base, Name ohne .filter); leer = vom Hub geladener NeverSink."""
+    name = re.sub(r'[\\/:*?"<>|]', "", cfg.get("valuefilter_base") or "").strip()
+    if name:
+        return os.path.join(lootfilter.filter_dir(), f"{name}.filter")
+    return lootfilter.target_file(cfg)
+
+
+def _read(path):
+    try:
+        with open(path, encoding="utf-8-sig", errors="replace") as f:
             return f.read()
     except OSError:
         return None
+
+
+def read_base(cfg):
+    """Text der Basis-Filterdatei oder None."""
+    return _read(base_file(cfg))
+
+
+def sounds(cfg):
+    m = dict(CUSTOM_SOUNDS)
+    m.update(cfg.get("valuefilter_sounds") or {})
+    return {b: f for b, f in m.items() if f}
+
+
+def install_sounds(cfg):
+    """Sounddateien aus hub/sounds in den Filterordner kopieren (PoE sucht sie dort)."""
+    done = {}
+    for base, fn in sounds(cfg).items():
+        src = os.path.join(SOUNDS_DIR, fn)
+        dst = os.path.join(lootfilter.filter_dir(), fn)
+        if os.path.isfile(src):
+            if not os.path.isfile(dst) or os.path.getsize(dst) != os.path.getsize(src):
+                shutil.copyfile(src, dst)
+            done[base] = fn
+        elif os.path.isfile(dst):   # Datei liegt schon direkt im Filterordner
+            done[base] = fn
+    return done
 
 
 def known_bases(text):
@@ -118,12 +168,14 @@ def style(i):
     return out
 
 
-def build(prices, base_text, min_ex=3.0, league=""):
-    """-> (text, anzahl, ausgelassen). base_text: NeverSink-Filter, der unverändert angehängt
-    wird; seine Basistypen gelten als gültig, andere Namen werden ausgelassen."""
+def build(prices, base_text, min_ex=3.0, league="", known_text=None, custom=None, base_name="NeverSink"):
+    """-> (text, anzahl, ausgelassen). base_text: Basis-Filter, der unverändert angehängt wird;
+    Basistypen aus base_text (+ known_text) gelten als gültig, andere Namen werden ausgelassen.
+    custom: {Basistyp: Sounddatei} – eigene Blöcke ganz oben, egal welcher Preis."""
     if not base_text:
-        raise RuntimeError("NeverSink-Filter fehlt")
-    known = known_bases(base_text)
+        raise RuntimeError("Basis-Filter fehlt")
+    known = known_bases(base_text + "\n" + (known_text or ""))
+    custom = {b: f for b, f in (custom or {}).items() if known is None or b in known}
     data, info = collect(prices, min_ex)
     epd = info["ex_per_div"]
     skipped = []
@@ -140,15 +192,22 @@ def build(prices, base_text, min_ex=3.0, league=""):
     ns_ver = re.search(r"^#\s*VERSION:\s*(\S+)", base_text, re.M)
     lines = [
         "# Poe2Tools Hub – Wert-Lootfilter (automatisch erzeugt, nicht von Hand ändern)",
-        f"# Stand: {time.strftime('%Y-%m-%d %H:%M')} · Basis: NeverSink {ns_ver.group(1) if ns_ver else '?'}",
+        f"# Stand: {time.strftime('%Y-%m-%d %H:%M')} · Basis: {base_name} {ns_ver.group(1) if ns_ver else ''}".rstrip(),
         f"# Liga: {league or prices.league} · Preise: poe.ninja · aufgewertet ab {min_ex:g} Exalted",
         f"# 1 Divine = {epd:.0f} Exalted" if epd else "#",
     ]
     if skipped:
         lines.append(f"# Nicht aufgewertet ({len(skipped)}, Name ist kein bekannter Basistyp):")
         lines += [f"#   {b} · {v:.1f} ex" for v, b in skipped]
-    lines += ["", "# ===== Hub-Aufwertung (vor NeverSink, damit sie Vorrang hat) =====", ""]
+    lines += ["", "# ===== Hub-Aufwertung (vor der Basis, damit sie Vorrang hat) =====", ""]
     count = 0
+
+    # Eigene Sounds (z.B. Mirror of Kalandra) – ganz oben, Stil wie T1, Ton aus Datei
+    for base, fn in sorted(custom.items()):
+        st = [l for l in style(0) if not l.strip().startswith("PlayAlertSound")]
+        lines += [f"# Eigener Sound: {base}", "Show", f"\tBaseType == {q(base)}"] + st + \
+                 [f'\tCustomAlertSound "{fn}" {SOUND_VOLUME}', ""]
+        data["plain"].pop(base, None)
 
     # Normale Items (Währung, Fragmente, Runen, Essences, …) – nach Stufe gebündelt
     by_tier = {}
@@ -182,17 +241,25 @@ def build(prices, base_text, min_ex=3.0, league=""):
         lines += style(i) + [""]
         count += sum(len(ns) for _v, _b, ns in items)
 
-    lines += ["# ===== Ab hier: NeverSink-Filter unverändert =====", ""]
+    lines += [f"# ===== Ab hier: {base_name} unverändert =====", ""]
     return "\n".join(lines) + "\n" + base_text, count, skipped
 
 
 def write(cfg, prices):
     """-> (pfad, anzahl, ausgelassen)"""
-    base = read_base(cfg)
+    path = base_file(cfg)
+    base = _read(path)
     if not base:
+        if cfg.get("valuefilter_base"):
+            raise RuntimeError(f"Basis-Filter „{cfg['valuefilter_base']}“ nicht gefunden")
         raise RuntimeError("NeverSink-Filter fehlt – er ist die Basis des Wert-Filters. "
                            "Bitte oben unter „Lootfilter“ installieren.")
-    text, count, skipped = build(prices, base, float(cfg.get("valuefilter_min_ex", 3)))
+    ns = lootfilter.target_file(cfg)
+    known_text = _read(ns) if os.path.normcase(ns) != os.path.normcase(path) else None
+    os.makedirs(lootfilter.filter_dir(), exist_ok=True)
+    text, count, skipped = build(prices, base, float(cfg.get("valuefilter_min_ex", 3)),
+                                 known_text=known_text, custom=install_sounds(cfg),
+                                 base_name=os.path.basename(path)[:-7])
     os.makedirs(lootfilter.filter_dir(), exist_ok=True)
     dest = target_file(cfg)
     tmp = dest + ".tmp"
