@@ -186,7 +186,7 @@ class Hub:
         self.b_filter = PoeButton(b, "Jetzt prüfen", self.filter_update, width=11)
         self.b_filter.pack(side="left")
 
-        self.s_vf, b = self._section(inner, "Wert-Filter (nur Items ab X Exalted)")
+        self.s_vf, b = self._section(inner, "Wert-Filter (NeverSink + Items ab X Exalted hervorheben)")
         tk.Label(b, text="ab", bg=P_BG, fg=P_TEXT, font=(P_FONT, 10)).pack(side="left")
         self.vf_min = tk.StringVar(value=f"{float(self.cfg.get('valuefilter_min_ex', 3)):g}")
         tk.Entry(b, textvariable=self.vf_min, width=5, justify="right", bg=P_BG, fg=P_GOLD_HI,
@@ -200,7 +200,7 @@ class Hub:
         self.b_rune.pack(side="left", padx=(0, 6))
         PoeButton(b, "Debug (F11)", self.rune_debug, width=11).pack(side="left")
 
-        self.s_hover, b = self._section(inner, "Hover-Preischeck (Ritual-Favours u. a.)")
+        self.s_hover, b = self._section(inner, "Hover-Preischeck (Strg+R über einem Item)")
         PoeButton(b, "Preise laden", self.reload_prices).pack(side="left")
 
         self.l_log = tk.Label(inner, text="", bg=P_BG, fg=P_MUTED, font=(P_FONT, 9),
@@ -249,7 +249,7 @@ class Hub:
         hk = "+".join(k.strip("<>").replace("ctrl", "Strg").upper() if len(k.strip("<>")) <= 2
                       else k.strip("<>").replace("ctrl", "Strg").capitalize()
                       for k in self.cfg["hover_hotkey"].split("+"))
-        auto = "automatisch in Favours/Inventar/Truhe, sonst " if self.rs_state.get("auto_hover") else ""
+        auto = "automatisch in Inventar/Truhe, sonst " if self.rs_state.get("auto_hover") else ""
         if self.rs_state.get("essence_auto"):
             auto = "Essence-Monster automatisch · " + auto
         panels = ", ".join(sorted((self.rs_state.get("panels") or (0, set()))[1]))
@@ -336,6 +336,13 @@ class Hub:
                 if info["needs_update"] or force:
                     ver, dest = lootfilter.install(self.cfg, info["tag"])
                     name = os.path.basename(dest)[:-7]
+                    try:   # Wert-Filter baut auf NeverSink auf -> mit neuer Basis neu schreiben
+                        import valuefilter
+                        if os.path.exists(valuefilter.target_file(self.cfg)) and self.prices.entries:
+                            valuefilter.write(self.cfg, self.prices)
+                            log("[wertfilter] mit neuer NeverSink-Version neu geschrieben")
+                    except Exception as e:
+                        log(f"[wertfilter] Fehler nach NeverSink-Update: {e}")
                     self.set_status(
                         self.s_filter,
                         f"Version {ver} installiert ({info['reason']}) als „{name}“.\n"
@@ -413,7 +420,7 @@ class Hub:
                 if skipped:
                     log("[wertfilter] ausgelassen (kein bekannter Basistyp): "
                         + ", ".join(f"{b} ({v:.0f} ex)" for v, b in skipped))
-                self.set_status(self.s_vf, f"{count} Items ab {mn:g} ex · Stand {time.strftime('%H:%M')} · "
+                self.set_status(self.s_vf, f"NeverSink + {count} Items ab {mn:g} ex aufgewertet · Stand {time.strftime('%H:%M')} · "
                                            f"„{name}“" + (f" · {len(skipped)} ausgelassen (siehe Log)"
                                                          if skipped else "")
                                 + f"\nIm Spiel: Item-Filter „{name}“ wählen bzw. Reload-Knopf.", P_OK)
@@ -500,7 +507,7 @@ class Hub:
 
     def auto_hover_loop(self):
         """Automatische Preise beim Hovern (Maus kurz stillhalten):
-        - Favours/Inventar/Truhe offen -> Item-Tooltip lesen (Hover-Preis)
+        - Inventar/Truhe offen -> Item-Tooltip lesen (Hover-Preis)
         - sonst (in der Map) -> Essence-Monster-Tooltip lesen (Essence-Preise)"""
         from hoverprice import cursor_pos
 

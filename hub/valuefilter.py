@@ -1,15 +1,19 @@
-"""Wert-Lootfilter: zeigt NUR Items, die laut poe.ninja mindestens X Exalted wert sind.
+"""Wert-Lootfilter = NeverSink-Filter + Aufwertung wertvoller Items.
 
-Alles andere wird ausgeblendet (außer Gold, optional). Die Datei landet unter festem Namen im
-Filterordner von PoE 2 (Standard "Hub Wert.filter"). Nach einem Update im Spiel den Filter
-neu laden (Reload-Knopf neben dem Filter-Dropdown).
+Basis ist immer der vom Hub installierte NeverSink-Filter (unverändert, alle seine Regeln).
+Davor setzt der Hub eigene Blöcke für Items, die laut poe.ninja mindestens X Exalted wert
+sind. Da im Lootfilter der erste passende Block gilt, bekommen genau diese Items die
+Hub-Hervorhebung (und werden sicher gezeigt, auch wenn NeverSink sie ausblenden würde);
+alles andere sieht exakt so aus wie bei NeverSink.
+
+Die Datei landet unter festem Namen im Filterordner von PoE 2 (Standard "Hub Wert.filter").
+Nach einem Update im Spiel den Filter neu laden (Reload-Knopf neben dem Filter-Dropdown).
 
 Grenzen eines Lootfilters:
 - Uniques lassen sich nur über Basistyp + Rarity Unique filtern, nicht über den Namen.
-  Ein Basistyp wird gezeigt, sobald EIN Unique darauf genug wert ist (billige Uniques
-  derselben Basis erscheinen also mit).
+  Ein Basistyp wird aufgewertet, sobald EIN Unique darauf genug wert ist.
 - Uncut Gems: Stufe über GemLevel. Andere Items mit "(Level N)" (z.B. Thaumaturgic Flux):
-  Stufe nicht filterbar -> Basis wird gezeigt, wenn irgendeine Stufe genug wert ist.
+  Stufe nicht filterbar -> Basis wird aufgewertet, wenn irgendeine Stufe genug wert ist.
 """
 
 import os
@@ -34,18 +38,21 @@ def target_file(cfg):
     return os.path.join(lootfilter.filter_dir(), f"{name}.filter")
 
 
-def known_bases(cfg):
-    """Alle Basistypen, die im installierten NeverSink-Filter vorkommen. PoE2 verweigert den
-    GANZEN Filter, wenn ein BaseType == "…" auf keinen echten Basistyp passt (z.B. poe.ninja
-    nennt "Thaumaturgic Flux", das Spiel kennt das so nicht). NeverSink wird vom Hub aktuell
-    gehalten -> gilt als Liste gültiger Namen. None, wenn kein NeverSink-Filter da ist."""
+def read_base(cfg):
+    """Text des installierten NeverSink-Filters oder None."""
     try:
-        with open(lootfilter.target_file(cfg), encoding="utf-8", errors="replace") as f:
-            text = f.read()
+        with open(lootfilter.target_file(cfg), encoding="utf-8-sig", errors="replace") as f:
+            return f.read()
     except OSError:
         return None
+
+
+def known_bases(text):
+    """Alle Basistypen im NeverSink-Text. PoE2 verweigert den GANZEN Filter, wenn ein
+    BaseType == "…" auf keinen echten Basistyp passt (poe.ninja nennt z.B. "Thaumaturgic Flux",
+    das Spiel kennt das so nicht). NeverSink gilt als Liste gültiger Namen."""
     names = set()
-    for line in text.splitlines():
+    for line in (text or "").splitlines():
         s = line.strip().lstrip("#").strip()
         if s.startswith("BaseType"):
             names.update(re.findall(r'"([^"]+)"', s))
@@ -57,7 +64,7 @@ def q(s):
 
 
 def collect(prices, min_ex):
-    """-> (items, info). items: Liste dicts {kind, base, level, ex, label}"""
+    """-> (items, info). items: {"plain": {base: ex}, "gems": {base: {lvl: ex}}, "uniques": {base: {...}}}"""
     with prices.lock:
         entries = list(prices.entries)
         ex = prices.unit.get("ex")
@@ -111,9 +118,12 @@ def style(i):
     return out
 
 
-def build(prices, min_ex=3.0, show_gold=True, hide_rest=True, league="", known=None):
-    """-> (text, anzahl, ausgelassen). known: Menge gültiger Basistypen (siehe known_bases);
-    Namen außerhalb davon werden ausgelassen statt den Filter unladbar zu machen."""
+def build(prices, base_text, min_ex=3.0, league=""):
+    """-> (text, anzahl, ausgelassen). base_text: NeverSink-Filter, der unverändert angehängt
+    wird; seine Basistypen gelten als gültig, andere Namen werden ausgelassen."""
+    if not base_text:
+        raise RuntimeError("NeverSink-Filter fehlt")
+    known = known_bases(base_text)
     data, info = collect(prices, min_ex)
     epd = info["ex_per_div"]
     skipped = []
@@ -127,16 +137,17 @@ def build(prices, min_ex=3.0, show_gold=True, hide_rest=True, league="", known=N
                     names = v.get("names") if isinstance(v, dict) and "names" in v else None
                     skipped.append((ex, base + (f" (Unique: {', '.join(names)})" if names else "")))
         skipped.sort(reverse=True)
+    ns_ver = re.search(r"^#\s*VERSION:\s*(\S+)", base_text, re.M)
     lines = [
         "# Poe2Tools Hub – Wert-Lootfilter (automatisch erzeugt, nicht von Hand ändern)",
-        f"# VERSION: {time.strftime('%Y-%m-%d %H:%M')}",
-        f"# Liga: {league or prices.league} · Preise: poe.ninja · Mindestwert: {min_ex:g} Exalted",
+        f"# Stand: {time.strftime('%Y-%m-%d %H:%M')} · Basis: NeverSink {ns_ver.group(1) if ns_ver else '?'}",
+        f"# Liga: {league or prices.league} · Preise: poe.ninja · aufgewertet ab {min_ex:g} Exalted",
         f"# 1 Divine = {epd:.0f} Exalted" if epd else "#",
     ]
     if skipped:
-        lines.append(f"# Ausgelassen ({len(skipped)}, Name ist kein bekannter Basistyp):")
+        lines.append(f"# Nicht aufgewertet ({len(skipped)}, Name ist kein bekannter Basistyp):")
         lines += [f"#   {b} · {v:.1f} ex" for v, b in skipped]
-    lines.append("")
+    lines += ["", "# ===== Hub-Aufwertung (vor NeverSink, damit sie Vorrang hat) =====", ""]
     count = 0
 
     # Normale Items (Währung, Fragmente, Runen, Essences, …) – nach Stufe gebündelt
@@ -171,23 +182,17 @@ def build(prices, min_ex=3.0, show_gold=True, hide_rest=True, league="", known=N
         lines += style(i) + [""]
         count += sum(len(ns) for _v, _b, ns in items)
 
-    if show_gold:
-        lines += ["# Gold", "Show", '\tBaseType == "Gold"', "\tSetFontSize 32",
-                  "\tSetTextColor 180 160 110 255", ""]
-    if hide_rest:
-        lines += ["# Alles andere ausblenden", "Hide", ""]
-    return "\n".join(lines), count, skipped
+    lines += ["# ===== Ab hier: NeverSink-Filter unverändert =====", ""]
+    return "\n".join(lines) + "\n" + base_text, count, skipped
 
 
 def write(cfg, prices):
     """-> (pfad, anzahl, ausgelassen)"""
-    known = known_bases(cfg)
-    if known is None:
-        raise RuntimeError("NeverSink-Filter fehlt – er dient als Liste gültiger Basistypen. "
+    base = read_base(cfg)
+    if not base:
+        raise RuntimeError("NeverSink-Filter fehlt – er ist die Basis des Wert-Filters. "
                            "Bitte oben unter „Lootfilter“ installieren.")
-    text, count, skipped = build(prices, float(cfg.get("valuefilter_min_ex", 3)),
-                                 cfg.get("valuefilter_gold", True),
-                                 cfg.get("valuefilter_hide_rest", True), known=known)
+    text, count, skipped = build(prices, base, float(cfg.get("valuefilter_min_ex", 3)))
     os.makedirs(lootfilter.filter_dir(), exist_ok=True)
     dest = target_file(cfg)
     tmp = dest + ".tmp"

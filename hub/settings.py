@@ -28,7 +28,7 @@ DEFAULTS = {
     "hover_enabled": True,
     "hover_hotkey": "<ctrl>+r",
     "hover_seconds": 6,                   # so lange bleibt das Preis-Label sichtbar
-    "hover_auto": True,                   # Preis automatisch beim Hovern in Favours/Inventar/Truhe
+    "hover_auto": True,                   # Preis automatisch beim Hovern in Inventar/Truhe (nicht Ritual-Favours)
     "essence_auto": True,                 # Essence-Preise automatisch beim Hovern über Essence-Monster
     # Allgemein
     "league": "",                         # leer = aktuelle Challenge-League (poe.ninja)

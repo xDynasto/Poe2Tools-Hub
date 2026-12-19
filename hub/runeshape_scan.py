@@ -90,7 +90,8 @@ def price_reward(prices, rw):
     return {"note": None, "real": real, "total": total, "per": val if rw["qty"] > 1 else None}
 
 
-PANEL_WORDS = {"favours": "Favours", "inventory": "Inventar", "stash": "Truhe",
+# Ritual-Favours bewusst nicht dabei: dort kein Auto-Hover (nur Strg+R)
+PANEL_WORDS = {"inventory": "Inventar", "stash": "Truhe",
                "exchange": "Exchange", "purchase": "Händler", "reward": "Belohnung"}
 
 
