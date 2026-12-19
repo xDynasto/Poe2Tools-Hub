@@ -110,8 +110,11 @@ class Hub:
     def __init__(self):
         self.cfg = settings.load()
         self.q = queue.Queue()
+        import taskbar
+        taskbar.set_process_id()
         self.root = tk.Tk()
         self.root.title(f"Poe2Tools Hub {VERSION}")
+        taskbar.setup_window(self.root, log)
         self.root.configure(bg=P_GOLD)
         self.root.resizable(False, False)
         self.root.protocol("WM_DELETE_WINDOW", self.quit)
