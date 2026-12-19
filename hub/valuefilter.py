@@ -1,0 +1,197 @@
+"""Wert-Lootfilter: zeigt NUR Items, die laut poe.ninja mindestens X Exalted wert sind.
+
+Alles andere wird ausgeblendet (außer Gold, optional). Die Datei landet unter festem Namen im
+Filterordner von PoE 2 (Standard "Hub Wert.filter"). Nach einem Update im Spiel den Filter
+neu laden (Reload-Knopf neben dem Filter-Dropdown).
+
+Grenzen eines Lootfilters:
+- Uniques lassen sich nur über Basistyp + Rarity Unique filtern, nicht über den Namen.
+  Ein Basistyp wird gezeigt, sobald EIN Unique darauf genug wert ist (billige Uniques
+  derselben Basis erscheinen also mit).
+- Uncut Gems: Stufe über GemLevel. Andere Items mit "(Level N)" (z.B. Thaumaturgic Flux):
+  Stufe nicht filterbar -> Basis wird gezeigt, wenn irgendeine Stufe genug wert ist.
+"""
+
+import os
+import re
+import time
+
+import lootfilter
+
+LEVEL_RE = re.compile(r"^(.*?)\s*\(Level (\d+)\)\s*$")
+
+# Stufen nach Wert in Exalted: (ab_ex, Name, Schrift, Text, Rahmen, Hintergrund, Sound, Effekt, Minimap)
+TIERS = [
+    (None, "T1 · ab 1 Divine", 45, "255 0 0 255", "255 0 0 255", "255 255 255 255", "6 300", "Red", "0 Red Star"),
+    (50, "T2 · ab 50 ex", 42, "255 255 255 255", "255 255 255 255", "180 40 40 255", "1 300", "Red", "0 Red Diamond"),
+    (10, "T3 · ab 10 ex", 40, "0 0 0 255", "0 0 0 255", "240 200 90 255", "2 250", "Yellow", "1 Yellow Circle"),
+    (0, "T4 · ab Mindestwert", 36, "240 200 90 255", "240 200 90 255", "40 30 15 230", None, "Yellow Temp", "2 Yellow Triangle"),
+]
+
+
+def target_file(cfg):
+    name = re.sub(r'[\\/:*?"<>|]', "", cfg.get("valuefilter_name") or "Hub Wert").strip()
+    return os.path.join(lootfilter.filter_dir(), f"{name}.filter")
+
+
+def known_bases(cfg):
+    """Alle Basistypen, die im installierten NeverSink-Filter vorkommen. PoE2 verweigert den
+    GANZEN Filter, wenn ein BaseType == "…" auf keinen echten Basistyp passt (z.B. poe.ninja
+    nennt "Thaumaturgic Flux", das Spiel kennt das so nicht). NeverSink wird vom Hub aktuell
+    gehalten -> gilt als Liste gültiger Namen. None, wenn kein NeverSink-Filter da ist."""
+    try:
+        with open(lootfilter.target_file(cfg), encoding="utf-8", errors="replace") as f:
+            text = f.read()
+    except OSError:
+        return None
+    names = set()
+    for line in text.splitlines():
+        s = line.strip().lstrip("#").strip()
+        if s.startswith("BaseType"):
+            names.update(re.findall(r'"([^"]+)"', s))
+    return names or None
+
+
+def q(s):
+    return '"' + s.replace('"', "") + '"'
+
+
+def collect(prices, min_ex):
+    """-> (items, info). items: Liste dicts {kind, base, level, ex, label}"""
+    with prices.lock:
+        entries = list(prices.entries)
+        ex = prices.unit.get("ex")
+        div = prices.unit.get("div")
+    if not ex:
+        raise RuntimeError("kein Exalted-Kurs – Preise noch nicht geladen")
+    if entries and not any(len(e) > 3 for e in entries):
+        raise RuntimeError("alte Preisdaten ohne Kategorien – bitte Preise neu laden")
+    limit = min_ex * ex
+    gems, plain, uniques = {}, {}, {}
+    for e in entries:
+        lid, name, v = e[0], e[1], e[2]
+        extra = e[3] if len(e) > 3 else {}
+        if not name or v is None or v < limit:
+            continue
+        vex = v / ex
+        if extra.get("unique"):
+            base = extra.get("base")
+            if base:
+                u = uniques.setdefault(base, {"ex": 0, "names": []})
+                u["ex"] = max(u["ex"], vex)
+                u["names"].append(name)
+            continue
+        m = LEVEL_RE.match(name)
+        if m and m.group(1).startswith("Uncut "):
+            b, lvl = m.group(1), int(m.group(2))
+            g = gems.setdefault(b, {})
+            g[lvl] = max(g.get(lvl, 0), vex)
+            continue
+        base = extra.get("base") or (m.group(1) if m else name)
+        plain[base] = max(plain.get(base, 0), vex)
+    info = {"ex_per_div": (div / ex) if div else None, "limit_div": limit}
+    return {"plain": plain, "gems": gems, "uniques": uniques}, info
+
+
+def tier_of(vex, ex_per_div):
+    for i, (lo, *_r) in enumerate(TIERS):
+        lo = ex_per_div if lo is None else lo
+        if lo is not None and vex >= lo:
+            return i
+    return len(TIERS) - 1
+
+
+def style(i):
+    _lo, _name, size, text, border, bg, sound, effect, icon = TIERS[i]
+    out = [f"\tSetFontSize {size}", f"\tSetTextColor {text}", f"\tSetBorderColor {border}",
+           f"\tSetBackgroundColor {bg}"]
+    if sound:
+        out.append(f"\tPlayAlertSound {sound}")
+    out += [f"\tPlayEffect {effect}", f"\tMinimapIcon {icon}"]
+    return out
+
+
+def build(prices, min_ex=3.0, show_gold=True, hide_rest=True, league="", known=None):
+    """-> (text, anzahl, ausgelassen). known: Menge gültiger Basistypen (siehe known_bases);
+    Namen außerhalb davon werden ausgelassen statt den Filter unladbar zu machen."""
+    data, info = collect(prices, min_ex)
+    epd = info["ex_per_div"]
+    skipped = []
+    if known is not None:
+        for key in ("plain", "gems", "uniques"):
+            for base in list(data[key]):
+                if base not in known:
+                    v = data[key].pop(base)
+                    ex = v if isinstance(v, (int, float)) else \
+                        v["ex"] if "ex" in v else max(v.values())
+                    names = v.get("names") if isinstance(v, dict) and "names" in v else None
+                    skipped.append((ex, base + (f" (Unique: {', '.join(names)})" if names else "")))
+        skipped.sort(reverse=True)
+    lines = [
+        "# Poe2Tools Hub – Wert-Lootfilter (automatisch erzeugt, nicht von Hand ändern)",
+        f"# VERSION: {time.strftime('%Y-%m-%d %H:%M')}",
+        f"# Liga: {league or prices.league} · Preise: poe.ninja · Mindestwert: {min_ex:g} Exalted",
+        f"# 1 Divine = {epd:.0f} Exalted" if epd else "#",
+    ]
+    if skipped:
+        lines.append(f"# Ausgelassen ({len(skipped)}, Name ist kein bekannter Basistyp):")
+        lines += [f"#   {b} · {v:.1f} ex" for v, b in skipped]
+    lines.append("")
+    count = 0
+
+    # Normale Items (Währung, Fragmente, Runen, Essences, …) – nach Stufe gebündelt
+    by_tier = {}
+    for base, vex in data["plain"].items():
+        by_tier.setdefault(tier_of(vex, epd), []).append((vex, base))
+    for i in sorted(by_tier):
+        items = sorted(by_tier[i], reverse=True)
+        lines.append(f"# {TIERS[i][1]}: {len(items)} Items")
+        lines.append("Show")
+        lines.append("\tBaseType == " + " ".join(q(b) for _v, b in items))
+        lines += style(i)
+        lines.append("")
+        count += len(items)
+
+    # Uncut Gems je Stufe
+    for base, lv in sorted(data["gems"].items()):
+        for lvl, vex in sorted(lv.items(), reverse=True):
+            i = tier_of(vex, epd)
+            lines += [f"# {base} Stufe {lvl}: {vex:.1f} ex", "Show", f"\tGemLevel == {lvl}",
+                      f"\tBaseType == {q(base)}"] + style(i) + [""]
+            count += 1
+
+    # Uniques über Basistyp
+    by_tier = {}
+    for base, u in data["uniques"].items():
+        by_tier.setdefault(tier_of(u["ex"], epd), []).append((u["ex"], base, u["names"]))
+    for i in sorted(by_tier):
+        items = sorted(by_tier[i], reverse=True)
+        lines.append(f"# Uniques {TIERS[i][1]}: " + ", ".join(n for _v, _b, ns in items for n in ns)[:3000])
+        lines += ["Show", "\tRarity Unique", "\tBaseType == " + " ".join(q(b) for _v, b, _n in items)]
+        lines += style(i) + [""]
+        count += sum(len(ns) for _v, _b, ns in items)
+
+    if show_gold:
+        lines += ["# Gold", "Show", '\tBaseType == "Gold"', "\tSetFontSize 32",
+                  "\tSetTextColor 180 160 110 255", ""]
+    if hide_rest:
+        lines += ["# Alles andere ausblenden", "Hide", ""]
+    return "\n".join(lines), count, skipped
+
+
+def write(cfg, prices):
+    """-> (pfad, anzahl, ausgelassen)"""
+    known = known_bases(cfg)
+    if known is None:
+        raise RuntimeError("NeverSink-Filter fehlt – er dient als Liste gültiger Basistypen. "
+                           "Bitte oben unter „Lootfilter“ installieren.")
+    text, count, skipped = build(prices, float(cfg.get("valuefilter_min_ex", 3)),
+                                 cfg.get("valuefilter_gold", True),
+                                 cfg.get("valuefilter_hide_rest", True), known=known)
+    os.makedirs(lootfilter.filter_dir(), exist_ok=True)
+    dest = target_file(cfg)
+    tmp = dest + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.replace(tmp, dest)
+    return dest, count, skipped

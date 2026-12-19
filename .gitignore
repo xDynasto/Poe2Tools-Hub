@@ -1,0 +1,31 @@
+# --- Persönliche Laufzeitdaten (pro PC, nie hochladen) ---
+hub_settings.json
+hub_state.json
+hub_prices_cache.json
+hub_log*.txt
+hub_unpriced.txt
+hub_*_template.png
+hub_*_template.json
+debug_*
+runtime_pfad.txt
+
+# --- Private Notizen ---
+CLAUDE.md
+*Wissensbasis*.md
+.claude/
+
+# --- Groß / wird gebaut ---
+runtime/
+dist/
+*.exe
+
+# --- Updater-Zwischenstände ---
+hub_alt/
+hub_neu/
+update_tmp/
+
+# --- Python / Temp ---
+__pycache__/
+*.pyc
+*.tmp
+*.part
