@@ -5,7 +5,7 @@ Ein Steuerfenster für:
   - Exiled Exchange 2 (installieren, starten, aktuell halten)
   - NeverSink-Lootfilter (automatisch aktualisieren)
   - Runeshape Overlay (starten/stoppen)
-  - Hover-Preischeck, z.B. für Ritual-Favours (Strg+R über einem Item)
+  - Essence- und Runeshape-Preise, Wert-Lootfilter
 
 Liest nur den Bildschirm bzw. lädt Dateien; sendet keine Eingaben ans Spiel.
 """
@@ -24,10 +24,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ee2           # noqa: E402
 import lootfilter    # noqa: E402
 import settings      # noqa: E402
-from hoverprice import HoverPrice   # noqa: E402
 from prices import Prices           # noqa: E402
 import ocr          # noqa: E402
-from hoverprice import poe_window   # noqa: E402
+from gamewin import cursor_pos, poe_window   # noqa: E402
 from runeshape_scan import RuneshapeOverlay, RuneshapeScanner   # noqa: E402
 
 from version import VERSION   # noqa: E402
@@ -57,55 +56,6 @@ class PoeButton(tk.Label):
         self.config(fg=P_TEXT if on else P_MUTED)
 
 
-class PriceLabel:
-    """Kleines, klick-durchlässiges Fenster mit dem Ergebnis des Hover-Preischecks."""
-
-    def __init__(self, root):
-        self.win = tk.Toplevel(root)
-        self.win.overrideredirect(True)
-        self.win.attributes("-topmost", True)
-        self.win.configure(bg=P_GOLD)
-        self.frame = tk.Frame(self.win, bg=P_BG, padx=12, pady=8)
-        self.frame.pack(padx=2, pady=2)
-        self.win.withdraw()
-        self.hide_job = None
-        self.win.update_idletasks()
-        try:
-            u32 = ctypes.windll.user32
-            hwnd = u32.GetParent(self.win.winfo_id()) or self.win.winfo_id()
-            style = u32.GetWindowLongW(hwnd, -20)
-            u32.SetWindowLongW(hwnd, -20, style | 0x80000 | 0x20 | 0x80 | 0x08000000)
-            # WS_EX_LAYERED ohne Deckkraft = unsichtbar -> Deckkraft setzen (LWA_ALPHA)
-            u32.SetLayeredWindowAttributes(hwnd, 0, 245, 0x2)
-        except Exception:
-            pass
-
-    def show(self, x, y, rows, screen_h, seconds):
-        for w in self.frame.winfo_children():
-            w.destroy()
-        s = max(0.7, screen_h / 1440)
-        for name, value in rows:
-            tk.Label(self.frame, text=name, bg=P_BG, fg=P_MUTED,
-                     font=(P_FONT, int(11 * s))).pack(anchor="w")
-            if value:
-                tk.Label(self.frame, text=value, bg=P_BG, fg=P_GOLD_HI,
-                         font=(P_FONT, int(15 * s), "bold")).pack(anchor="w", pady=(0, 4))
-        self.win.update_idletasks()
-        w, h = self.win.winfo_reqwidth(), self.win.winfo_reqheight()
-        sw = self.win.winfo_screenwidth()
-        # unter dem Mauszeiger, damit der Kasten nicht über dem Item-Tooltip liegt
-        sh = self.win.winfo_screenheight()
-        px = x + 28 if x + 28 + w < sw else x - 28 - w
-        py = y + 36 if y + 36 + h < sh else max(0, y - h - 36)
-        self.win.geometry(f"+{px}+{py}")
-        self.win.deiconify()
-        self.win.attributes("-topmost", True)
-        self.win.lift()
-        if self.hide_job:
-            self.win.after_cancel(self.hide_job)
-        self.hide_job = self.win.after(int(seconds * 1000), self.win.withdraw)
-
-
 class Hub:
     def __init__(self):
         self.cfg = settings.load()
@@ -125,14 +75,11 @@ class Hub:
         self._live_t = 0.0
         self.ee2_info = None
         self.filter_info = None
-        self.price_label = PriceLabel(self.root)
         self.rs_overlay = RuneshapeOverlay(self.root, self.prices, self.rs_state,
                                            self.cfg.get("stream_visible", True))
         self.es_overlay = RuneshapeOverlay(self.root, self.prices, self.rs_state,
                                            self.cfg.get("stream_visible", True),
                                            rect_key="es_rects", status_line=False)
-        self.hover = HoverPrice(self.prices, self._hover_result, log,
-                                hide_cb=lambda: self.q.put(("call", self.price_label.win.withdraw)))
         self._build()
         self._start_background()
         self.root.after(200, self._pump)
@@ -219,7 +166,7 @@ class Hub:
         self.b_rune.pack(side="left", padx=(0, 6))
         PoeButton(b, "Debug (F11)", self.rune_debug, width=11).pack(side="left")
 
-        self.s_hover, b = self._section(inner, "Hover-Preischeck (Strg+R über einem Item)")
+        self.s_hover, b = self._section(inner, "Preise (poe.ninja)")
         PoeButton(b, "Preise laden", self.reload_prices).pack(side="left")
 
         self.l_log = tk.Label(inner, text="", bg=P_BG, fg=P_MUTED, font=(P_FONT, 9),
@@ -237,9 +184,6 @@ class Hub:
                 if item[0] == "status":
                     _, label, text, color = item
                     label.config(text=text, fg=color)
-                elif item[0] == "hover":
-                    _, x, y, rows, h = item
-                    self.price_label.show(x, y, rows, h, self.cfg["hover_seconds"])
                 elif item[0] == "rs_show":
                     if self.rs_state.get("rs_enabled"):
                         self.rs_overlay.show(item[1], item[2])
@@ -265,14 +209,9 @@ class Hub:
         self.s_rune.config(text=(self.rs_state.get("rs_status", "startet …") if on else "aus")
                            + " · F8 an/aus · F11 Debug", fg=P_OK if on else P_TEXT)
         self.b_rune.config(text="Ausschalten" if on else "Einschalten")
-        hk = "+".join(k.strip("<>").replace("ctrl", "Strg").upper() if len(k.strip("<>")) <= 2
-                      else k.strip("<>").replace("ctrl", "Strg").capitalize()
-                      for k in self.cfg["hover_hotkey"].split("+"))
-        auto = ""
-        if self.rs_state.get("essence_auto"):
-            auto = "Essence-Monster automatisch · " + auto
+        auto = "Essence-Monster automatisch · " if self.rs_state.get("essence_auto") else ""
         panels = ", ".join(sorted((self.rs_state.get("panels") or (0, set()))[1]))
-        self.s_hover.config(text=f"Maus über Item: {auto}{hk} · {self.prices.status}"
+        self.s_hover.config(text=f"{auto}{self.prices.status}"
                                  + (f" · offen: {panels}" if panels else ""),
                             fg=P_ERR if "fehler" in self.prices.status.lower() else P_TEXT)
 
@@ -461,9 +400,6 @@ class Hub:
     def reload_prices(self):
         self._bg(lambda: self.prices.refresh(log))
 
-    def _hover_result(self, x, y, rows, h):
-        self.q.put(("hover", x, y, rows, h))
-
     # ---------------------------------------------------------- Hintergrund
     def _start_background(self):
         fresh = self.prices.load_cache()
@@ -498,10 +434,6 @@ class Hub:
         ocr.preload(log)
         keys = {"<f8>": lambda: self.q.put(("call", self.rune_toggle)),
                 "<f11>": self.rune_debug}
-        if self.cfg["hover_enabled"]:
-            keys[self.cfg["hover_hotkey"]] = self.hover.trigger
-        else:
-            self.s_hover.config(text="deaktiviert")
         try:
             from hotkeys import Hotkeys
             self.hk = Hotkeys(keys, log)
@@ -527,8 +459,7 @@ class Hub:
     def auto_hover_loop(self):
         """Lernphase der Essence-Preise: Maus kurz still über einem Essence-Monster -> Tooltip lesen,
         bis die Kopfzeile als Vorlage gelernt ist (danach übernimmt der EssenceWatcher).
-        Kein automatischer Preis beim Hovern über Items mehr (seit 0.5.4, nur noch Strg+R)."""
-        from hoverprice import cursor_pos
+        Kein Preis beim Hovern über Items (seit 0.5.4), kein Strg+R-Preischeck mehr (seit 0.5.5)."""
 
         def dist(a, b):
             return abs(a[0] - b[0]) + abs(a[1] - b[1])

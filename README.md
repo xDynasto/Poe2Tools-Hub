@@ -30,7 +30,6 @@ Version liegt danach in `hub_alt\`.
 | **Wert-Filter** | Filter „Hub Wert“: dein NeverSink-Filter unverändert als Basis, dazu werden alle Items ab X Exalted (Preise von poe.ninja) extra groß und farbig hervorgehoben – auch wenn NeverSink sie ausblenden würde. Button „Schnell-Update“, sonst alle 30 min automatisch |
 | **Runeshape-Preise** | Expedition-Fenster „Runeshape Combinations“: Wert jeder Belohnung, bestes Rezept grün. `F8` an/aus, `F11` Debug-Bild |
 | **Essence-Preise** | Maus auf ein Essence-Monster → Preis neben jeder Essence + Summe |
-| **Hover-Preischeck** | Maus über ein Item (z. B. Ritual-Favour), `Strg+R` → Preis neben dem Cursor (kein automatischer Preis beim Drüberfahren) |
 
 Lootfilter im Spiel einmal auswählen: *Optionen → Spiel → Item-Filter* → Reload-Knopf → „NeverSink Hub“
 bzw. „Hub Wert“. Nach Updates reicht der Reload-Knopf.
@@ -42,7 +41,7 @@ Wechsel von Auflösung oder UI-Skalierung diese Dateien löschen, dann lernt er 
 ## Einstellungen & Fehlersuche
 
 - `hub_settings.json` wird beim ersten Start angelegt (z. B. `"filter_strictness": "4-VERY-STRICT"`,
-  `"hover_hotkey": "<ctrl>+r"`, `"essence_auto": false`, `"valuefilter_min_ex": 3`).
+  `"essence_auto": false`, `"valuefilter_min_ex": 3`).
 - Meldungen stehen in `hub_log.txt` (vom vorigen Start: `hub_log_vorher.txt`). Bei Problemen diese Datei
   schicken – sie enthält keine Passwörter, aber Pfade deines PCs.
 - Preise: poe.ninja (PoE2-Economy-API), 30 Minuten zwischengespeichert.

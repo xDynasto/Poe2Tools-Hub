@@ -24,10 +24,6 @@ DEFAULTS = {
     "runeshape_enabled": True,
     "runeshape_autostart": True,
     "runeshape_dir": "",                  # leer = automatisch (Dokumente\RuneshapeOverlay\...)
-    # Hover-Preischeck (Ritual Favours & alles mit Tooltip)
-    "hover_enabled": True,
-    "hover_hotkey": "<ctrl>+r",
-    "hover_seconds": 6,                   # so lange bleibt das Preis-Label sichtbar
     "essence_auto": True,                 # Essence-Preise automatisch beim Hovern über Essence-Monster
     # Allgemein
     "league": "",                         # leer = aktuelle Challenge-League (poe.ninja)
