@@ -90,7 +90,7 @@ def price_reward(prices, rw):
     return {"note": None, "real": real, "total": total, "per": val if rw["qty"] > 1 else None}
 
 
-# Ritual-Favours bewusst nicht dabei: dort kein Auto-Hover (nur Strg+R)
+# Offene Panels: solange eins offen ist, pausiert die Essence-Erkennung
 PANEL_WORDS = {"inventory": "Inventar", "stash": "Truhe",
                "exchange": "Exchange", "purchase": "Händler", "reward": "Belohnung"}
 
@@ -157,8 +157,7 @@ class RuneshapeScanner(threading.Thread):
                 # schneller Takt, solange das Runeshape-Fenster offen ist bzw. die Vorlage bekannt ist
                 time.sleep(0.15 if (self.state.get("rs_enabled") and self.title_tpl.ready()) else 0.7)
                 rs_on = bool(self.state.get("rs_enabled"))
-                auto_on = bool(self.state.get("auto_hover"))
-                win = self.find_window() if (rs_on or auto_on) else None
+                win = self.find_window() if rs_on else None
                 if win is None:
                     self.status("aus" if not rs_on else "PoE nicht im Vordergrund")
                     self.hide()

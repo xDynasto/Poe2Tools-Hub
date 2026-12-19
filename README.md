@@ -30,7 +30,7 @@ Version liegt danach in `hub_alt\`.
 | **Wert-Filter** | Filter „Hub Wert“: dein NeverSink-Filter unverändert als Basis, dazu werden alle Items ab X Exalted (Preise von poe.ninja) extra groß und farbig hervorgehoben – auch wenn NeverSink sie ausblenden würde. Button „Schnell-Update“, sonst alle 30 min automatisch |
 | **Runeshape-Preise** | Expedition-Fenster „Runeshape Combinations“: Wert jeder Belohnung, bestes Rezept grün. `F8` an/aus, `F11` Debug-Bild |
 | **Essence-Preise** | Maus auf ein Essence-Monster → Preis neben jeder Essence + Summe |
-| **Hover-Preischeck** | Maus über ein Item (z. B. Ritual-Favour), `Strg+R` → Preis neben dem Cursor; in Inventar/Truhe automatisch (in Ritual-Favours nur per `Strg+R`) |
+| **Hover-Preischeck** | Maus über ein Item (z. B. Ritual-Favour), `Strg+R` → Preis neben dem Cursor (kein automatischer Preis beim Drüberfahren) |
 
 Lootfilter im Spiel einmal auswählen: *Optionen → Spiel → Item-Filter* → Reload-Knopf → „NeverSink Hub“
 bzw. „Hub Wert“. Nach Updates reicht der Reload-Knopf.

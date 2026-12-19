@@ -120,7 +120,6 @@ class Hub:
         self.root.protocol("WM_DELETE_WINDOW", self.quit)
         self.prices = Prices(self.cfg.get("league", ""))
         self.rs_state = {"rs_enabled": self.cfg["runeshape_enabled"] and self.cfg["runeshape_autostart"],
-                         "auto_hover": self.cfg.get("hover_enabled") and self.cfg.get("hover_auto", True),
                          "essence_auto": self.cfg.get("essence_auto", True)}
         self.es_idx, self.es_idx_ts = None, None
         self._live_t = 0.0
@@ -269,7 +268,7 @@ class Hub:
         hk = "+".join(k.strip("<>").replace("ctrl", "Strg").upper() if len(k.strip("<>")) <= 2
                       else k.strip("<>").replace("ctrl", "Strg").capitalize()
                       for k in self.cfg["hover_hotkey"].split("+"))
-        auto = "automatisch in Inventar/Truhe, sonst " if self.rs_state.get("auto_hover") else ""
+        auto = ""
         if self.rs_state.get("essence_auto"):
             auto = "Essence-Monster automatisch · " + auto
         panels = ", ".join(sorted((self.rs_state.get("panels") or (0, set()))[1]))
@@ -510,7 +509,7 @@ class Hub:
             log(f"[hub] Tasten aktiv: {', '.join(keys)}")
         except Exception as e:
             log(f"[hub] Hotkeys nicht verfügbar: {e}")
-        if self.cfg["runeshape_enabled"] or self.rs_state["auto_hover"]:
+        if self.cfg["runeshape_enabled"]:
             RuneshapeScanner(self.prices, self.q, self.rs_state, poe_window, log).start()
         import essences
         self.es_watch = essences.EssenceWatcher(
@@ -519,41 +518,35 @@ class Hub:
             hide=lambda: self.q.put(("es_hide",)),
             active=lambda: not self._panel_open(), log=log)
         self.es_watch.start()
-        if self.rs_state["auto_hover"] or self.rs_state["essence_auto"]:
+        if self.rs_state["essence_auto"]:
             self._bg(self.auto_hover_loop)
         if not self.cfg["ee2_enabled"]:
             self.s_ee2.config(text="deaktiviert")
         self._bg(update_loop)
 
     def auto_hover_loop(self):
-        """Automatische Preise beim Hovern (Maus kurz stillhalten):
-        - Inventar/Truhe offen -> Item-Tooltip lesen (Hover-Preis)
-        - sonst (in der Map) -> Essence-Monster-Tooltip lesen (Essence-Preise)"""
+        """Lernphase der Essence-Preise: Maus kurz still über einem Essence-Monster -> Tooltip lesen,
+        bis die Kopfzeile als Vorlage gelernt ist (danach übernimmt der EssenceWatcher).
+        Kein automatischer Preis beim Hovern über Items mehr (seit 0.5.4, nur noch Strg+R)."""
         from hoverprice import cursor_pos
 
         def dist(a, b):
             return abs(a[0] - b[0]) + abs(a[1] - b[1])
 
-        last, still, checked, shown = None, 0.0, None, None
+        last, still = None, 0.0
         es_checked, es_shown, es_last_t = None, None, 0.0
-        hide = lambda: self.q.put(("call", self.price_label.win.withdraw))
         while True:
             time.sleep(0.1)
             try:
                 win = poe_window()
                 if not win:
-                    if shown:
-                        hide()
                     if es_shown:
                         self.q.put(("es_hide",))
-                    last, checked, shown, es_checked, es_shown = None, None, None, None, None
+                    last, es_checked, es_shown = None, None, None
                     continue
                 pos = cursor_pos()
                 if last is None or dist(pos, last) > 6:
                     last, still = pos, time.time()
-                    if shown and dist(pos, shown) > 40:
-                        hide()
-                        shown = None
                     if es_shown and self.es_watch.det.ready():
                         es_shown = None     # gelernt: EssenceWatcher zeigt/versteckt jetzt selbst
                     elif es_shown and dist(pos, es_shown) > 60:
@@ -563,11 +556,7 @@ class Hub:
                 rest = time.time() - still
                 panel_open = self._panel_open()
                 learned = self.es_watch.det.ready()   # dann übernimmt der EssenceWatcher
-                if panel_open and self.rs_state.get("auto_hover"):
-                    if rest >= 0.3 and (checked is None or dist(pos, checked) > 25):
-                        if self.hover.trigger(auto=True):
-                            checked = shown = pos
-                elif not panel_open and not learned and self.rs_state.get("essence_auto"):
+                if not panel_open and not learned and self.rs_state.get("essence_auto"):
                     # Lernphase: langsamer OCR-Weg, bis die Tooltip-Kopfzeile bekannt ist
                     if rest >= 0.25 and (es_checked is None or dist(pos, es_checked) > 25) \
                             and time.time() - es_last_t > 0.5:
