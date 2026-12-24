@@ -135,7 +135,7 @@ class Hub:
         self.b_filter = PoeButton(b, "Jetzt prüfen", self.filter_update, width=11)
         self.b_filter.pack(side="left")
 
-        self.s_vf, b = self._section(inner, "Wert-Filter (Basis-Filter + Items ab X Exalted hervorheben)")
+        self.s_vf, b = self._section(inner, "Wert-Filter (ab X Exalted hervorheben, darunter ausblenden)")
         import valuefilter
         ns_label = "NeverSink (Hub)"
         ns_name = os.path.basename(lootfilter.target_file(self.cfg))[:-7]
@@ -372,13 +372,13 @@ class Hub:
                 if refresh:
                     self.set_status(self.s_vf, "lade Preise von poe.ninja …", P_MUTED)
                     self.prices.refresh(log)
-                dest, count, skipped = valuefilter.write(self.cfg, self.prices)
+                dest, count, skipped, hidden = valuefilter.write(self.cfg, self.prices)
                 name = os.path.basename(dest)[:-7]
-                log(f"[wertfilter] {count} Items ab {mn:g} ex → {dest}")
+                log(f"[wertfilter] {count} Items ab {mn:g} ex, {hidden} darunter ausgeblendet → {dest}")
                 if skipped:
                     log("[wertfilter] ausgelassen (kein bekannter Basistyp): "
                         + ", ".join(f"{b} ({v:.0f} ex)" for v, b in skipped))
-                self.set_status(self.s_vf, f"{self.cfg.get('valuefilter_base') or 'NeverSink'} + {count} Items ab {mn:g} ex aufgewertet · Stand {time.strftime('%H:%M')} · "
+                self.set_status(self.s_vf, f"{self.cfg.get('valuefilter_base') or 'NeverSink'} + {count} Items ab {mn:g} ex aufgewertet, {hidden} darunter ausgeblendet · Stand {time.strftime('%H:%M')} · "
                                            f"„{name}“" + (f" · {len(skipped)} ausgelassen (siehe Log)"
                                                          if skipped else "")
                                 + f"\nIm Spiel: Item-Filter „{name}“ wählen bzw. Reload-Knopf.", P_OK)

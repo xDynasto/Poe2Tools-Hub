@@ -111,11 +111,15 @@ class Prices:
                 except Exception as e:
                     log(f"[preise] {t}: {e}")
                 time.sleep(0.4)
+            base_max = {}         # (unique?, Basistyp) -> höchster Preis aller Zeilen dieser Basis
             for t in STASH_TYPES:
                 try:
                     d = _http_json("stash/current/item/overview", {"league": league, "type": t})
                     best, base = {}, {}
                     for ln in d.get("lines") or []:
+                        if ln.get("primaryValue") is not None and ln.get("baseType"):
+                            k = (t.startswith("Unique"), ln["baseType"])
+                            base_max[k] = max(base_max.get(k, 0), float(ln["primaryValue"]))
                         if ln.get("corrupted") or ln.get("primaryValue") is None or not ln.get("name"):
                             continue
                         v = float(ln["primaryValue"])
@@ -126,6 +130,10 @@ class Prices:
                 except Exception as e:
                     log(f"[preise] {t}: {e}")
                 time.sleep(0.4)
+            # Fürs Ausblenden im Wert-Filter zählt das teuerste Item (auch corrupted) auf der Basis
+            for e in entries:
+                if "unique" in e[3]:
+                    e[3]["base_max"] = base_max.get((e[3]["unique"], e[3].get("base")))
             if not entries:
                 raise RuntimeError("keine Daten erhalten")
             ts = time.time()

@@ -27,7 +27,7 @@ Version liegt danach in `hub_alt\`.
 | **Hub-Update** | Aktualisiert den Hub selbst aus den GitHub-Releases |
 | **Exiled Exchange 2** | Installiert/startet den Preischecker (offizielles Release von Kvan7). Im Spiel: `Strg+D` |
 | **Lootfilter (NeverSink)** | Holt NeverSinks Filter in gewählter Strictness/Style als „NeverSink Hub“ |
-| **Wert-Filter** | Filter „Hub Wert“: dein NeverSink-Filter unverändert als Basis, dazu werden alle Items ab X Exalted (Preise von poe.ninja) extra groß und farbig hervorgehoben – auch wenn NeverSink sie ausblenden würde. Button „Schnell-Update“, sonst alle 30 min automatisch |
+| **Wert-Filter** | Filter „Hub Wert“: dein NeverSink-Filter unverändert als Basis, dazu werden alle Items ab X Exalted (Preise von poe.ninja) extra groß und farbig hervorgehoben – auch wenn NeverSink sie ausblenden würde. Items mit bekanntem Preis unter X Exalted werden ausgeblendet (Stapel erst ab genug Gesamtwert sichtbar; Items ohne Preis bleiben wie bei NeverSink; abschaltbar mit `"valuefilter_hide_below": false`). Nicht-unique Amulette werden immer gezeigt (`"valuefilter_always_show": ["Amulets"]`, `[]` = aus). Button „Schnell-Update“, sonst alle 30 min automatisch |
 | **Runeshape-Preise** | Expedition-Fenster „Runeshape Combinations“: Wert jeder Belohnung, bestes Rezept grün. `F8` an/aus, `F11` Debug-Bild |
 | **Essence-Preise** | Maus auf ein Essence-Monster → Preis neben jeder Essence + Summe |
 
