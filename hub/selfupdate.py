@@ -6,7 +6,7 @@ und  Poe2Tools-Hub-update-<version>.zip.sha256 . Ablauf:
 2) install(): Zip laden (nur von github.com / objects.githubusercontent.com), SHA-256 prüfen,
    nach hub_neu\\ entpacken, prüfen (hub.py + version.py vorhanden, Version passt),
    hub\\ -> hub_alt\\ umbenennen, hub_neu\\ -> hub\\. Bei Fehlern wird hub_alt zurückgeholt.
-3) restart(): PoE2Hub.exe nach kurzer Pause neu starten (der laufende Hub beendet sich).
+3) restart(): PoE2Hub.exe ohne sichtbares Fenster neu starten, sobald sich der laufende Hub beendet hat.
 
 Einstellungen, Preise, Logs und gelernte Vorlagen liegen neben hub\\ und bleiben erhalten.
 Die Python-Runtime und PoE2Hub.exe werden nicht angefasst (ändern sich selten; dafür
@@ -18,6 +18,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import zipfile
 
 import gh
@@ -102,8 +103,22 @@ def install(info, log=print, progress=None):
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
+# Läuft in einem eigenen pythonw-Prozess (ohne Fenster): wartet, bis der alte Hub beendet ist,
+# gibt dem Starter eine Sekunde (nur eine Instanz erlaubt) und startet PoE2Hub.exe neu.
+_RESTART_CODE = """
+import ctypes, os, sys, time
+k = ctypes.windll.kernel32
+k.OpenProcess.restype = ctypes.c_void_p
+h = k.OpenProcess(0x00100000, False, int(sys.argv[2]))
+if h:
+    k.WaitForSingleObject(ctypes.c_void_p(h), 15000)
+time.sleep(1)
+os.startfile(sys.argv[1])
+"""
+
+
 def restart():
-    """PoE2Hub.exe in ~2 s neu starten (bis dahin hat sich dieser Hub beendet)."""
+    """PoE2Hub.exe neu starten, sobald sich dieser Hub beendet hat."""
     exe = os.path.join(ROOT_DIR, "PoE2Hub.exe")
-    subprocess.Popen(f'cmd /c ping -n 3 127.0.0.1 >nul & start "" "{exe}"', cwd=ROOT_DIR,
-                     creationflags=0x08000000 | 0x00000008)   # CREATE_NO_WINDOW | DETACHED_PROCESS
+    subprocess.Popen([sys.executable, "-c", _RESTART_CODE, exe, str(os.getpid())], cwd=ROOT_DIR,
+                     creationflags=0x08000000)   # CREATE_NO_WINDOW
